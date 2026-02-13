@@ -24,7 +24,7 @@ class BookingController extends Controller
     {
         $listing = Listing::findOrFail($request->listing_id);
 
-        $quote = $this->bookingService->calculateQuote(
+        $quote = $this->bookingService->quote(
             $listing,
             $request->start_date,
             $request->end_date,
@@ -38,7 +38,7 @@ class BookingController extends Controller
     {
         $listing = Listing::findOrFail($request->listing_id);
 
-        $hold = $this->bookingService->createHold($listing, $request->validated());
+        $hold = $this->bookingService->hold($listing, $request->validated());
 
         return new HoldResource($hold);
     }
@@ -46,7 +46,7 @@ class BookingController extends Controller
     public function confirm(ConfirmHoldRequest $request)
     {
         try {
-            $hold = $this->bookingService->confirmHold($request->hold_id);
+            $hold = $this->bookingService->confirm($request->hold_id);
             return new HoldResource($hold);
         } catch (\Exception $e) {
             return response()->json(['message' => $e->getMessage()], 400);

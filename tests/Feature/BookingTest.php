@@ -14,7 +14,7 @@ class BookingTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_can_get_quote_with_weekend_pricing()
+    public function test_pricing()
     {
         $listing = Listing::create([
             'title' => 'Test Listing',
@@ -37,7 +37,7 @@ class BookingTest extends TestCase
             ->assertJsonPath('data.total_amount', 550); // 300 + 50 + 200
     }
 
-    public function test_cannot_hold_unavailable_dates()
+    public function test_unavailable()
     {
         $listing = Listing::create([
             'title' => 'Test Listing',
@@ -66,7 +66,7 @@ class BookingTest extends TestCase
             ->assertJsonValidationErrors(['dates']);
     }
 
-    public function test_can_create_and_confirm_hold()
+    public function test_hold_cycle()
     {
         $listing = Listing::create([
             'title' => 'Test Listing',
@@ -97,5 +97,37 @@ class BookingTest extends TestCase
 
         $confirmResponse->assertStatus(200)
             ->assertJsonPath('data.status', 'confirmed');
+    }
+
+    public function test_overlap_logic()
+    {
+        $listing = Listing::create([
+            'title' => 'Test Listing',
+            'base_price' => 100,
+            'weekend_price' => 150,
+            'max_guests' => 4,
+            'min_nights' => 1,
+            'cleaning_fee' => 50,
+            'security_deposit' => 200,
+        ]);
+
+        $startDate = Carbon::now()->addDays(10)->format('Y-m-d');
+        $endDate = Carbon::now()->addDays(12)->format('Y-m-d');
+
+        // Create a hold that was supposed to expire 1 minute ago but is CONFIRMED
+        $hold = BookingHold::create([
+            'listing_id' => $listing->id,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'guest_count' => 2,
+            'expires_at' => Carbon::now()->subMinute(),
+            'status' => 'confirmed',
+        ]);
+
+        // Trying to get a quote for the same dates should fail
+        $response = $this->getJson("/api/quote?listing_id={$listing->id}&start_date={$startDate}&end_date={$endDate}&guest_count=2");
+
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['dates']);
     }
 }

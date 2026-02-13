@@ -13,10 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 class BookingService
 {
-    /**
-     * Calculate a quote for a listing.
-     */
-    public function calculateQuote(Listing $listing, string $startDate, string $endDate, int $guestCount): array
+    public function quote(Listing $listing, string $startDate, string $endDate, int $guestCount): array
     {
         $start = Carbon::parse($startDate);
         $end = Carbon::parse($endDate);
@@ -54,7 +51,7 @@ class BookingService
         }
 
         // Also check existing CONFIRMED or ACTIVE holds that overlap
-        $this->checkOverlappingBookings($listing->id, $startDate, $endDate);
+        $this->verify($listing->id, $startDate, $endDate);
 
         // Calculate pricing breakdown
         $breakdown = [];
@@ -107,16 +104,18 @@ class BookingService
         ];
     }
 
-    /**
-     * Check if there are overlapping holds or bookings.
-     */
-    protected function checkOverlappingBookings(int $listingId, string $startDate, string $endDate, bool $lock = false)
+    protected function verify(int $listingId, string $startDate, string $endDate, bool $lock = false)
     {
         $query = BookingHold::where('listing_id', $listingId)
-            ->whereIn('status', ['held', 'confirmed'])
-            ->where('expires_at', '>', Carbon::now()) // Only active holds
-            ->where(function ($query) use ($startDate, $endDate) {
-                $query->where('start_date', '<', $endDate)
+            ->where(function ($q) {
+                $q->where('status', 'confirmed')
+                    ->orWhere(function ($q2) {
+                        $q2->where('status', 'held')
+                            ->where('expires_at', '>', Carbon::now());
+                    });
+            })
+            ->where(function ($q) use ($startDate, $endDate) {
+                $q->where('start_date', '<', $endDate)
                     ->where('end_date', '>', $startDate);
             });
 
@@ -131,19 +130,12 @@ class BookingService
         }
     }
 
-    /**
-     * Create a booking hold.
-     */
-    public function createHold(Listing $listing, array $data): BookingHold
+    public function hold(Listing $listing, array $data): BookingHold
     {
         return DB::transaction(function () use ($listing, $data) {
-            // Lock the listing to prevent concurrent hold creations for the same listing
             Listing::where('id', $listing->id)->lockForUpdate()->first();
+            $this->verify($listing->id, $data['start_date'], $data['end_date'], true);
 
-            // Re-validate availability within transaction with lock
-            $this->checkOverlappingBookings($listing->id, $data['start_date'], $data['end_date'], true);
-
-            // Also check unavailable_dates
             $start = Carbon::parse($data['start_date']);
             $end = Carbon::parse($data['end_date']);
             $period = CarbonPeriod::create($start, $end->copy()->subDay());
@@ -161,16 +153,13 @@ class BookingService
                 'start_date' => $data['start_date'],
                 'end_date' => $data['end_date'],
                 'guest_count' => $data['guest_count'],
-                'expires_at' => Carbon::now()->addMinutes(10), // 10 minute hold
+                'expires_at' => Carbon::now()->addMinutes(10),
                 'status' => 'held',
             ]);
         });
     }
 
-    /**
-     * Confirm a booking hold.
-     */
-    public function confirmHold(int $holdId): BookingHold
+    public function confirm(int $holdId): BookingHold
     {
         return DB::transaction(function () use ($holdId) {
             $hold = BookingHold::where('id', $holdId)

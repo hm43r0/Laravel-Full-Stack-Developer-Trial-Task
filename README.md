@@ -63,11 +63,10 @@ For this implementation, I chose **Database Transactions with Locking (`lockForU
 
 ### Implementation Details:
 
-- In `BookingService::createHold`, I lock the `Listing` record first to serialize booking attempts for that specific listing.
+- In `BookingService::hold`, I lock the `Listing` record first to serialize booking attempts for that specific listing.
 - I then perform the overlap check with `lockForUpdate` on the `BookingHold` table to ensure no other holds are being confirmed or created for those dates simultaneously.
-- The `confirmHold` method also uses `lockForUpdate` to ensure a hold isn't confirmed multiple times or confirmed while it's being updated/expired by another process.
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- The `confirm` method also uses `lockForUpdate` to ensure a hold isn't confirmed multiple times or confirmed while it's being updated/expired by another process.
+- **Improved Lifecycle Logic:** The system distinguishes between "held" and "confirmed" states. Confirmed bookings block dates indefinitely, while expired holds are automatically ignored by availability checks.
 
 ## Learning Laravel
 
